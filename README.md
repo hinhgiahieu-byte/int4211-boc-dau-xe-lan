@@ -4,7 +4,13 @@
 **Đề tài:** Đề 19 – Hệ thống quản lý phòng tập gym – yoga  
 
 ---
+báo cáo Tuần 11 (thay đúng link thật của nhóm)
+Link API Production (Render): https://<ten-service-cua-nhom>.onrender.com
 
+Kiểm tra trạng thái máy chủ (Health Check): https://<ten-service-cua-nhom>[.onrender.com/health](https://.onrender.com/health) (chỉ giữ nếu trong src/ có route /health, hoặc đổi sang endpoint kiểm tra thật của nhóm)
+
+Cơ sở dữ liệu đám mây: PostgreSQL (Hosted on Supabase Cloud)
+---
 ## 1. Giới thiệu
 Xây dựng hệ thống quản lý phòng tập gym – yoga hỗ trợ ban quản lý trong việc quản lý cơ sở, huấn luyện viên, gói tập, lịch lớp học, check-in hội viên và báo cáo doanh thu; đồng thời giúp hội viên dễ dàng tra cứu lịch lớp, đặt chỗ, quản lý gói tập, xem mã QR check-in và theo dõi nhật ký tập luyện cùng chỉ số cơ thể.
 
