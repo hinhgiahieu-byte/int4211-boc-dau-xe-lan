@@ -8,6 +8,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import vn.edu.vhu.ltdd.gymadmin.R;
 import vn.edu.vhu.ltdd.gymadmin.model.GymClass;
 
 import java.util.List;
@@ -28,15 +29,15 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
     @NonNull
     @Override
     public ClassViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        View view = LayoutInflater.from(parent.getContext()).inflate(android.R.layout.simple_list_item_2, parent, false);
+        View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_class, parent, false);
         return new ClassViewHolder(view);
     }
 
     @Override
     public void onBindViewHolder(@NonNull ClassViewHolder holder, int position) {
         GymClass gymClass = classList.get(position);
-        holder.text1.setText(gymClass.getClassName() != null ? gymClass.getClassName() : "Tên lớp");
-        holder.text2.setText("HLV: " + gymClass.getTrainerName() + " | Lịch: " + gymClass.getSchedule());
+        holder.tvClassName.setText(gymClass.getClassName() != null ? gymClass.getClassName() : "Tên lớp");
+        holder.tvClassDetails.setText("HLV: " + (gymClass.getTrainerName() != null ? gymClass.getTrainerName() : "Chưa có") + " | Lịch: " + (gymClass.getSchedule() != null ? gymClass.getSchedule() : "Chưa có"));
     }
 
     @Override
@@ -45,12 +46,12 @@ public class ClassAdapter extends RecyclerView.Adapter<ClassAdapter.ClassViewHol
     }
 
     public static class ClassViewHolder extends RecyclerView.ViewHolder {
-        TextView text1, text2;
+        TextView tvClassName, tvClassDetails;
 
         public ClassViewHolder(@NonNull View itemView) {
             super(itemView);
-            text1 = itemView.findViewById(android.R.id.text1);
-            text2 = itemView.findViewById(android.R.id.text2);
+            tvClassName = itemView.findViewById(R.id.tvClassName);
+            tvClassDetails = itemView.findViewById(R.id.tvClassDetails);
         }
     }
 }
