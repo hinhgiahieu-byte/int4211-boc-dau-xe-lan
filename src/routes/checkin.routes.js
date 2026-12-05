@@ -15,7 +15,7 @@ router.post('/qr', async (req, res) => {
     await client.query('BEGIN');
 
     const memberRes = await client.query(
-      `SELECT hv.id AS hoi_vien_id, hv.ma_qr, hv.trang_thai AS trang_thai_hv, nd.ho_ten
+      `SELECT hv.id AS hoi_vien_id, hv.ma_qr, nd.ho_ten, nd.trang_thai AS trang_thai_tai_khoan
        FROM hoi_vien hv
        JOIN nguoi_dung nd ON hv.nguoi_dung_id = nd.id
        WHERE hv.ma_qr = $1`,
@@ -28,16 +28,23 @@ router.post('/qr', async (req, res) => {
     }
 
     const member = memberRes.rows[0];
+    if (member.trang_thai_tai_khoan !== 'HOAT_DONG') {
+      await client.query('ROLLBACK');
+      return res.status(403).json({
+        message: 'Từ chối check-in: Tài khoản hội viên đang bị khóa hoặc không hoạt động',
+        member,
+      });
+    }
 
-    // Tìm gói tập đang hiệu lực của hội viên
+    // Tìm gói tập đang hoạt động của hội viên
     const pkgRes = await client.query(
       `SELECT dkg.*, gt.ten AS ten_goi
        FROM dang_ky_goi dkg
        JOIN goi_tap gt ON dkg.goi_tap_id = gt.id
-       WHERE dkg.hoi_vien_id = $1 AND dkg.trang_thai = 'HIEU_LUC'
+       WHERE dkg.hoi_vien_id = $1 AND dkg.trang_thai = 'DANG_HOAT_DONG'
        ORDER BY dkg.ket_thuc ASC NULLS LAST, dkg.id DESC
        LIMIT 1
-       FOR UPDATE`,
+       FOR UPDATE OF dkg`,
       [member.hoi_vien_id]
     );
 
@@ -69,24 +76,27 @@ router.post('/qr', async (req, res) => {
       });
     }
 
-    // Trừ 1 buổi nếu gói tập có giới hạn số buổi
+    // Trừ 1 buổi nếu gói tập có giới hạn số buổi (và tự chuyển HET_BUOI nếu về 0)
     let updatedPkg = pkg;
     if (pkg.so_buoi_con !== null) {
+      const nextSessions = pkg.so_buoi_con - 1;
+      const nextStatus = nextSessions === 0 ? 'HET_BUOI' : pkg.trang_thai;
       const decRes = await client.query(
         `UPDATE dang_ky_goi
-         SET so_buoi_con = so_buoi_con - 1
-         WHERE id = $1
+         SET so_buoi_con = $1, trang_thai = $2
+         WHERE id = $3
          RETURNING *`,
-        [pkg.id]
+        [nextSessions, nextStatus, pkg.id]
       );
       updatedPkg = { ...decRes.rows[0], ten_goi: pkg.ten_goi };
     }
 
+    const resolvedBranchId = co_so_id || 1;
     const checkInRes = await client.query(
-      `INSERT INTO check_in (hoi_vien_id, co_so_id, buoi_hoc_id, thoi_diem, trang_thai)
-       VALUES ($1, $2, $3, NOW(), 'THANH_CONG')
+      `INSERT INTO check_in (hoi_vien_id, co_so_id, buoi_hoc_id, thoi_diem)
+       VALUES ($1, $2, $3, NOW())
        RETURNING *`,
-      [member.hoi_vien_id, co_so_id || null, buoi_hoc_id || null]
+      [member.hoi_vien_id, resolvedBranchId, buoi_hoc_id || null]
     );
 
     await client.query('COMMIT');
