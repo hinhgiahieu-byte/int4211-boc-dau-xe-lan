@@ -2,8 +2,8 @@
 
 **Môn học:** INT4211 – Lập trình trên các thiết bị di động  
 **Đề tài:** Đề 19 – Hệ thống quản lý phòng tập gym – yoga  
----
 
+---
 ## 1. Giới thiệu
 Xây dựng hệ thống quản lý phòng tập gym – yoga hỗ trợ ban quản lý trong việc quản lý cơ sở, huấn luyện viên, gói tập, lịch lớp học, check-in hội viên và báo cáo doanh thu; đồng thời giúp hội viên dễ dàng tra cứu lịch lớp, đặt chỗ, quản lý gói tập, xem mã QR check-in và theo dõi nhật ký tập luyện cùng chỉ số cơ thể.
 
@@ -40,4 +40,3 @@ Xây dựng hệ thống quản lý phòng tập gym – yoga hỗ trợ ban qu�
 | **2** | Huỳnh Ngọc Hiếu] | 241A010537 | hinhgiahieu-byte | App Client (Flutter): đăng nhập/đăng ký, xem lịch lớp tuần, đặt chỗ và vào danh sách chờ, mã QR check-in, xem gói tập |
 | **3** | [Lương Văn Đô  | 241A010541 | luongvando100-dotcom | App Client: đăng nhập/đăng ký, xem lịch lớp tuần, đặt chỗ và vào danh sách chờ, mã QR check-in, xem gói tập |
 | **4** | Trần Nguyễn Đức Anh | 241A010625 | DucAnh53 | App Client: nhật ký tập luyện (set/rep/mức tạ), theo dõi chỉ số cơ thể (cân nặng/mỡ), lịch sử tập và hủy đặt chỗ |
-
