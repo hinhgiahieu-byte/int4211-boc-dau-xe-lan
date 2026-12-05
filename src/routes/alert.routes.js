@@ -17,7 +17,7 @@ router.get('/members', async (req, res) => {
         EXTRACT(DAY FROM (NOW() - MAX(ci.thoi_diem)))::int AS so_ngay_chua_tap
       FROM hoi_vien hv
       JOIN nguoi_dung nd ON hv.nguoi_dung_id = nd.id
-      LEFT JOIN check_in ci ON hv.id = ci.hoi_vien_id AND ci.trang_thai = 'THANH_CONG'
+      LEFT JOIN check_in ci ON hv.id = ci.hoi_vien_id
       GROUP BY hv.id, nd.ho_ten, nd.sdt, nd.email
       HAVING MAX(ci.thoi_diem) IS NULL OR MAX(ci.thoi_diem) < NOW() - INTERVAL '14 days'
       ORDER BY lan_checkin_cuoi ASC NULLS FIRST
@@ -37,7 +37,7 @@ router.get('/members', async (req, res) => {
       JOIN hoi_vien hv ON dkg.hoi_vien_id = hv.id
       JOIN nguoi_dung nd ON hv.nguoi_dung_id = nd.id
       JOIN goi_tap gt ON dkg.goi_tap_id = gt.id
-      WHERE dkg.trang_thai = 'HIEU_LUC'
+      WHERE dkg.trang_thai = 'DANG_HOAT_DONG'
         AND dkg.ket_thuc IS NOT NULL
         AND dkg.ket_thuc >= CURRENT_DATE
         AND dkg.ket_thuc <= CURRENT_DATE + INTERVAL '7 days'
