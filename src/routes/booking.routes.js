@@ -14,14 +14,14 @@ router.post('/', async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // Khóa bản ghi phòng tập của buổi học để chống 2 người đặt cùng lúc vượt sức chứa
+    // Khóa bản ghi buổi học để chống 2 người đặt cùng lúc vượt sức chứa
     const roomRes = await client.query(
       `SELECT pt.id, pt.suc_chua, bh.trang_thai AS trang_thai_buoi
        FROM buoi_hoc bh
        JOIN lop_hoc lh ON bh.lop_hoc_id = lh.id
-       JOIN phong_tap pt ON lh.phong_tap_id = pt.id
+       JOIN phong_tap pt ON lh.phong_id = pt.id
        WHERE bh.id = $1
-       FOR UPDATE`,
+       FOR UPDATE OF bh`,
       [buoi_hoc_id]
     );
 
@@ -31,7 +31,7 @@ router.post('/', async (req, res) => {
     }
 
     const { suc_chua, trang_thai_buoi } = roomRes.rows[0];
-    if (trang_thai_buoi === 'HUY' || trang_thai_buoi === 'DA_KET_THUC') {
+    if (trang_thai_buoi === 'HUY' || trang_thai_buoi === 'HOAN_TAT') {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: 'Buổi học không mở đặt chỗ' });
     }
@@ -57,7 +57,7 @@ router.post('/', async (req, res) => {
       `SELECT id, ket_thuc, so_buoi_con
        FROM dang_ky_goi
        WHERE hoi_vien_id = $1
-         AND trang_thai = 'HIEU_LUC'
+         AND trang_thai = 'DANG_HOAT_DONG'
          AND (ket_thuc IS NULL OR ket_thuc >= CURRENT_DATE)
          AND (so_buoi_con IS NULL OR so_buoi_con > 0)
        ORDER BY ket_thuc ASC NULLS LAST
