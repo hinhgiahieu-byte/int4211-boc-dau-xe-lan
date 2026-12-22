@@ -18,7 +18,27 @@ async function query(sql, params = []) {
   return pool.query(sql, params);
 }
 
+async function withTransaction(callback) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackErr) {
+      console.error('Lỗi khi ROLLBACK transaction:', rollbackErr.message);
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   pool,
-  query
+  query,
+  withTransaction
 };
