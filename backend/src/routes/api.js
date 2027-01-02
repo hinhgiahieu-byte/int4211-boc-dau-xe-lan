@@ -17,14 +17,27 @@ router.get('/content', async (req, res, next) => {
       ),
     ]);
 
-    const branches = branchesRes.status === 'fulfilled'
-      ? branchesRes.value.rows.map((r) => r.ten_co_so || r.name || `Cơ sở #${r.id}`)
-      : [];
-    const packages = packagesRes.status === 'fulfilled'
-      ? packagesRes.value.rows.map((r) => r.ten_goi || r.name || `Gói #${r.id}`)
-      : [];
-    const facilities = branchesRes.status === 'fulfilled' ? branchesRes.value.rows : [];
+    const rawBranches = branchesRes.status === 'fulfilled' ? branchesRes.value.rows : [];
+    const rawPackages = packagesRes.status === 'fulfilled' ? packagesRes.value.rows : [];
+
+    const branches = rawBranches.map((r) => r.ten || r.ten_co_so || r.name || `Cơ sở #${r.id}`);
+    const packages = rawPackages.map((r) => r.ten || r.ten_goi || r.name || `Gói #${r.id}`);
+
+    const facilities = rawBranches.map((r) => ({
+      ...r,
+      name: r.ten || r.ten_co_so || r.name || `Cơ sở #${r.id}`,
+      address: r.dia_chi || r.address || '',
+      condition: r.tinh_trang || 'Hoạt động',
+    }));
+
     const members = membersRes.status === 'fulfilled' ? membersRes.value.rows : [];
+    const trainers = trainersRes.status === 'fulfilled'
+      ? trainersRes.value.rows.map((t) => ({
+          ...t,
+          name: t.ho_ten || t.name || `HLV #${t.id}`,
+          specialty: t.chuyen_mon || t.chung_chi || '',
+        }))
+      : [];
 
     res.json({
       content: {
@@ -34,7 +47,7 @@ router.get('/content', async (req, res, next) => {
         promotions: [],
         facilities,
         members,
-        trainers: trainersRes.status === 'fulfilled' ? trainersRes.value.rows : [],
+        trainers,
       },
     });
   } catch (err) {
@@ -52,28 +65,56 @@ router.put('/content', async (req, res, next) => {
 
 router.get('/bookings/sessions', async (req, res, next) => {
   try {
-    const { rows } = await truyVan(
+    const joined = await truyVan(
       `SELECT bh.*,
               lh.ten_lop,
-              lh.bo_mon,
+              lh.gio_bat_dau,
+              lh.thoi_luong,
+              lh.suc_chua,
               hlv.ho_ten AS ten_hlv,
-              cs.ten_co_so
+              cs.ten AS ten_co_so
        FROM public.buoi_hoc bh
        LEFT JOIN public.lop_hoc lh ON lh.id = bh.lop_hoc_id
        LEFT JOIN public.hlv hlv ON hlv.id = bh.hlv_id
        LEFT JOIN public.co_so cs ON cs.id = bh.co_so_id
        ORDER BY bh.id DESC`
     );
-    res.json({ sessions: rows });
+    return res.json({ sessions: joined.rows });
   } catch (err) {
-    next(err);
+    try {
+      const plain = await truyVan('SELECT * FROM public.buoi_hoc ORDER BY id DESC');
+      return res.json({ sessions: plain.rows, warning: err.message });
+    } catch (_) {
+      // Nếu bảng buoi_hoc chưa có hoặc tên khác, trả danh sách lớp từ lop_hoc để Client không 500
+      try {
+        const classesRes = await truyVan(
+          `SELECT lh.id,
+                  lh.ten_lop AS class_name,
+                  lh.gio_bat_dau AS start_time,
+                  lh.suc_chua AS capacity,
+                  0 AS booked_count,
+                  hlv.ho_ten AS trainer_name
+           FROM public.lop_hoc lh
+           LEFT JOIN public.hlv hlv ON hlv.id = lh.hlv_id
+           ORDER BY lh.id`
+        );
+        return res.json({ sessions: classesRes.rows, fallback: 'lop_hoc' });
+      } catch (lastErr) {
+        next(lastErr);
+      }
+    }
   }
 });
 
 router.get('/trainers', async (req, res, next) => {
   try {
     const { rows } = await truyVan('SELECT * FROM public.hlv ORDER BY id');
-    res.json({ trainers: rows, reviews: [] });
+    const trainers = rows.map((t) => ({
+      ...t,
+      name: t.ho_ten || t.name || `HLV #${t.id}`,
+      specialty: t.chuyen_mon || t.chung_chi || '',
+    }));
+    res.json({ trainers, reviews: [] });
   } catch (err) {
     next(err);
   }
@@ -101,7 +142,15 @@ router.get('/management', async (req, res, next) => {
         branches: branches.status === 'fulfilled' ? branches.value.rows : [],
         rooms: rooms.status === 'fulfilled' ? rooms.value.rows : [],
         plans: plans.status === 'fulfilled' ? plans.value.rows : [],
-        classes: classes.status === 'fulfilled' ? classes.value.rows : [],
+        classes: classes.status === 'fulfilled'
+          ? classes.value.rows.map((c) => ({
+              ...c,
+              name: c.ten_lop || c.name || `Lớp #${c.id}`,
+              schedule: c.thu_trong_tuan
+                ? `Thứ ${c.thu_trong_tuan} • ${c.gio_bat_dau || ''}`
+                : (c.gio_bat_dau || ''),
+            }))
+          : [],
       },
     });
   } catch (err) {
