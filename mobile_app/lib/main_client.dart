@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -38,34 +38,19 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
   String? _error;
-
-  static const _demoMembers = [
-    {
-      'id': 1,
-      'name': 'Huỳnh Ngọc Lâm',
-      'email': 'hoivien1@gymyoga.vn',
-      'qr': 'QR-HV-0001',
-    },
-    {
-      'id': 2,
-      'name': 'Lương Văn Đô',
-      'email': 'hoivien2@gymyoga.vn',
-      'qr': 'QR-HV-0002',
-    },
-    {
-      'id': 3,
-      'name': 'Trần Nguyễn Đức Anh',
-      'email': 'hoivien3@gymyoga.vn',
-      'qr': 'QR-HV-0003',
-    },
-  ];
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  Map<String, dynamic>? _asStringMap(dynamic value) {
+    if (value is! Map) return null;
+    return value.map((k, v) => MapEntry(k.toString(), v));
   }
 
   Future<void> _showRegisterMemberForm() async {
@@ -172,6 +157,11 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
 
     if (result == null || !mounted) return;
 
+    setState(() {
+      _isSubmitting = true;
+      _error = null;
+    });
+
     final api = GymApiService();
     final response = await api.register(
       email: result['email']!,
@@ -182,26 +172,47 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
     api.dispose();
     if (!mounted) return;
 
-    final qr = response.isOk
-        ? 'GYM-MEMBER-${DateTime.now().millisecondsSinceEpoch}'
-        : 'GYM-MEMBER-NEW';
+    setState(() => _isSubmitting = false);
+
+    if (!response.isOk) {
+      setState(() {
+        _error = response.error ?? 'Không thể đăng ký tài khoản hội viên.';
+      });
+      return;
+    }
+
+    final data = _asStringMap(response.data);
+    final payload = _asStringMap(data?['data']) ?? data;
+    final user = _asStringMap(payload?['user']) ?? payload;
+
+    final memberId =
+        int.tryParse('${user?['id'] ?? user?['hoi_vien_id'] ?? 0}') ?? 0;
+    final qr = (user?['qrCode'] ??
+            user?['ma_qr'] ??
+            'GYM-MEMBER-${DateTime.now().millisecondsSinceEpoch}')
+        .toString();
+    final assignedTrainerId =
+        int.tryParse('${user?['assignedTrainerId'] ?? 0}') ?? 0;
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('new_member_${result['email']}', true);
     await prefs.setBool('promotion_used_$qr', false);
 
     _openDashboard(
       isGuest: false,
-      memberId: 1,
-      memberName: result['name']!,
+      memberId: memberId,
+      memberName: (user?['fullName'] ?? user?['ho_ten'] ?? result['name'])
+          .toString(),
       memberEmail: result['email']!,
       memberQr: qr,
       isNewMember: true,
+      assignedTrainerId: assignedTrainerId,
     );
   }
 
   void _openDashboard({
     required bool isGuest,
-    int memberId = 1,
+    int memberId = 0,
     String memberName = 'Hội viên',
     String memberEmail = '',
     String memberQr = '',
@@ -231,36 +242,28 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
       return;
     }
 
-    final demoMember = _demoMembers
-        .where((member) => member['email'] == email.toLowerCase())
-        .firstOrNull;
-
-    if (password == '123456' && demoMember != null) {
-      _openDashboard(
-        isGuest: false,
-        memberId: demoMember['id'] as int,
-        memberName: demoMember['name'] as String,
-        memberEmail: demoMember['email'] as String,
-        memberQr: demoMember['qr'] as String,
-      );
-      return;
-    }
+    setState(() {
+      _isSubmitting = true;
+      _error = null;
+    });
 
     final api = GymApiService();
     final response = await api.login(email: email, password: password);
     api.dispose();
     if (!mounted) return;
 
+    setState(() => _isSubmitting = false);
+
     if (!response.isOk) {
-      setState(() => _error = 'Email hoặc mật khẩu không chính xác.');
+      setState(() {
+        _error = response.error ?? 'Email hoặc mật khẩu không chính xác.';
+      });
       return;
     }
 
-    final data = response.data;
-    final user = data is Map<String, dynamic> ? data['user'] : null;
-    final role = user is Map<String, dynamic>
-        ? (user['role'] ?? user['vai_tro'])
-        : null;
+    final data = _asStringMap(response.data);
+    final user = _asStringMap(data?['user']) ?? _asStringMap(data?['data']);
+    final role = user?['role'] ?? user?['vai_tro'];
     if (role != null &&
         role.toString() != 'HOI_VIEN' &&
         role.toString() != 'MEMBER') {
@@ -268,18 +271,12 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
       return;
     }
 
-    final memberId = user is Map<String, dynamic>
-        ? int.tryParse((user['id'] ?? user['hoi_vien_id'] ?? 1).toString()) ?? 1
-        : 1;
-    final name = user is Map<String, dynamic>
-        ? (user['fullName'] ?? user['ho_ten'] ?? 'Hội viên').toString()
-        : 'Hội viên';
-    final qr = user is Map<String, dynamic>
-        ? (user['qrCode'] ?? user['ma_qr'] ?? '').toString()
-        : '';
-    final assignedTrainerId = user is Map<String, dynamic>
-        ? int.tryParse((user['assignedTrainerId'] ?? 0).toString()) ?? 0
-        : 0;
+    final memberId =
+        int.tryParse('${user?['id'] ?? user?['hoi_vien_id'] ?? 0}') ?? 0;
+    final name = (user?['fullName'] ?? user?['ho_ten'] ?? 'Hội viên').toString();
+    final qr = (user?['qrCode'] ?? user?['ma_qr'] ?? '').toString();
+    final assignedTrainerId =
+        int.tryParse('${user?['assignedTrainerId'] ?? 0}') ?? 0;
 
     _openDashboard(
       isGuest: false,
@@ -381,18 +378,18 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
                       ],
                       const SizedBox(height: 18),
                       FilledButton(
-                        onPressed: _loginMember,
+                        onPressed: _isSubmitting ? null : _loginMember,
                         style: FilledButton.styleFrom(
                           minimumSize: const Size.fromHeight(52),
                         ),
-                        child: const Text(
-                          'Đăng nhập Hội viên',
-                          style: TextStyle(fontWeight: FontWeight.bold),
+                        child: Text(
+                          _isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập Hội viên',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed: _showRegisterMemberForm,
+                        onPressed: _isSubmitting ? null : _showRegisterMemberForm,
                         icon: const Icon(Icons.person_add_alt),
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(52),
@@ -401,7 +398,9 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
                       ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed: () => _openDashboard(isGuest: true),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _openDashboard(isGuest: true),
                         icon: const Icon(Icons.person_outline),
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size.fromHeight(52),
@@ -423,7 +422,7 @@ class _ClientLoginScreenState extends State<ClientLoginScreen> {
 class ClientDashboard extends StatefulWidget {
   const ClientDashboard({
     required this.isGuest,
-    this.memberId = 1,
+    this.memberId = 0,
     this.memberName = 'Hội viên',
     this.memberEmail = '',
     this.memberQr = '',
@@ -446,10 +445,9 @@ class ClientDashboard extends StatefulWidget {
 
 class _ClientDashboardState extends State<ClientDashboard> {
   final GymApiService _api = GymApiService();
-  final TextEditingController _checkInQrController = TextEditingController();
-  String _checkInResult = '';
   Timer? _contentTimer;
   bool _isSyncing = false;
+  String? _syncError;
   DateTime? _lastSyncAt;
   String _selectedPage = 'Tổng quan';
   bool get _isGuest => widget.isGuest;
@@ -466,81 +464,18 @@ class _ClientDashboardState extends State<ClientDashboard> {
   List<String> get _subjectOptions => ['Tất cả', 'Yoga', 'Gym'];
   List<String> get _trainerOptions => [
         'Tất cả',
-        ..._trainers.map((t) => t['name'].toString()).toSet(),
+        ..._trainers.map((t) => (t['name'] ?? '').toString()).where((s) => s.isNotEmpty).toSet(),
       ];
 
-  final List<String> _branches = ['Chi nhánh Quận 1', 'Chi nhánh Thủ Đức'];
-  final List<String> _packages = [
-    'Gói Gym tháng',
-    'Gói Yoga 12 buổi',
-    'Gói All-in-One',
-  ];
-  final List<String> _promotions = ['Giảm 15% gói Yoga tháng đầu'];
+  final List<String> _branches = [];
+  final List<String> _packages = [];
+  final List<String> _promotions = [];
   final List<Map<String, dynamic>> _members = [];
-  final List<Map<String, dynamic>> _facilities = [
-    {
-      'name': 'Phòng Gym Quận 1',
-      'address': 'Chi nhánh Quận 1',
-      'area': '320 m²',
-      'equipment': 'Treadmill, máy tạ, xe đạp',
-      'condition': 'Hoạt động tốt',
-    },
-    {
-      'name': 'Phòng Yoga Thủ Đức',
-      'address': 'Chi nhánh Thủ Đức',
-      'area': '180 m²',
-      'equipment': 'Thảm Yoga, bóng, khăn tập',
-      'condition': 'Đang bảo trì',
-    },
-  ];
+  final List<Map<String, dynamic>> _facilities = [];
   final List<Map<String, dynamic>> _managementClasses = [];
-  final List<Map<String, dynamic>> _trainers = [
-    {
-      'id': 1,
-      'name': 'HLV Minh Anh',
-      'specialty': 'Yoga, Power Yoga',
-      'branch': 'Chi nhánh Quận 1',
-      'experience': '5 năm kinh nghiệm',
-      'description': 'Huấn luyện kỹ thuật thở, thăng bằng và linh hoạt cơ thể.',
-    },
-    {
-      'id': 2,
-      'name': 'HLV Quốc Bảo',
-      'specialty': 'Gym, Tăng sức mạnh',
-      'branch': 'Chi nhánh Thủ Đức',
-      'experience': '7 năm kinh nghiệm',
-      'description': 'Thiết kế lịch tập giảm mỡ và tăng cơ cá nhân.',
-    },
-  ];
+  final List<Map<String, dynamic>> _trainers = [];
   final List<Map<String, dynamic>> _trainerReviews = [];
-  final List<Map<String, dynamic>> _sessions = [
-    {
-      'id': '1',
-      'time': '06:30',
-      'date': '27/12/2026',
-      'title': 'Yoga buổi sáng',
-      'trainer': 'HLV Minh Anh',
-      'branch': 'Chi nhánh Quận 1',
-      'slots': '12/15',
-      'capacity': '15',
-      'booked': '12',
-      'waitlist': '0',
-      'color': '0xFF0EA5E9',
-    },
-    {
-      'id': '2',
-      'time': '09:00',
-      'date': '27/12/2026',
-      'title': 'Gym tăng sức mạnh',
-      'trainer': 'HLV Quốc Bảo',
-      'branch': 'Chi nhánh Thủ Đức',
-      'slots': '8/10',
-      'capacity': '10',
-      'booked': '8',
-      'waitlist': '0',
-      'color': '0xFFF97316',
-    },
-  ];
+  final List<Map<String, dynamic>> _sessions = [];
 
   static const _menuItems = [
     {'title': 'Tổng quan', 'icon': Icons.dashboard_outlined},
@@ -574,9 +509,10 @@ class _ClientDashboardState extends State<ClientDashboard> {
   }
 
   List<Map<String, dynamic>> get _filteredSessions {
-    return _sessions.where((s) {
-      final title = s['title'] ?? '';
-      final trainer = s['trainer'] ?? '';
+    final source = _apiSessions.isNotEmpty ? _apiSessions : _sessions;
+    return source.where((s) {
+      final title = (s['title'] ?? s['class_name'] ?? '').toString();
+      final trainer = (s['trainer'] ?? s['trainer_name'] ?? '').toString();
       final matchSubject = _selectedSubjectFilter == null ||
           _selectedSubjectFilter == 'Tất cả' ||
           title.toLowerCase().contains(_selectedSubjectFilter!.toLowerCase());
@@ -592,7 +528,6 @@ class _ClientDashboardState extends State<ClientDashboard> {
     super.initState();
     _loadPromotionStatus();
     _syncAll(showSnack: false);
-    // Đồng bộ 2 chiều với Backend/Admin mỗi 6 giây
     _contentTimer = Timer.periodic(const Duration(seconds: 6), (_) {
       if (mounted && !_isSyncing) {
         _syncAll(showSnack: false);
@@ -603,9 +538,38 @@ class _ClientDashboardState extends State<ClientDashboard> {
   @override
   void dispose() {
     _contentTimer?.cancel();
-    _checkInQrController.dispose();
     _api.dispose();
     super.dispose();
+  }
+
+  List<Map<String, dynamic>> _extractMapList(dynamic raw, List<String> keys) {
+    dynamic target = raw;
+    if (target is Map) {
+      for (final key in keys) {
+        if (target is Map && target.containsKey(key)) {
+          target = target[key];
+          break;
+        }
+      }
+    }
+    if (target is! List) return const [];
+    return target
+        .whereType<Map<dynamic, dynamic>>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList();
+  }
+
+  List<String> _extractStringList(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .map((item) {
+          if (item is Map) {
+            return (item['name'] ?? item['title'] ?? '').toString().trim();
+          }
+          return item.toString().trim();
+        })
+        .where((s) => s.isNotEmpty)
+        .toList();
   }
 
   Future<void> _syncAll({bool showSnack = false}) async {
@@ -617,13 +581,17 @@ class _ClientDashboardState extends State<ClientDashboard> {
         _loadTrainers(),
         _loadManagement(),
         _loadSessions(),
-        if (!_isGuest) _loadPersonalData(),
+        if (!_isGuest && widget.memberId > 0) _loadPersonalData(),
       ]);
       if (!mounted) return;
       setState(() => _lastSyncAt = DateTime.now());
       if (showSnack) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Đã đồng bộ dữ liệu mới nhất')),
+          SnackBar(
+            content: Text(
+              _syncError ?? 'Đã đồng bộ dữ liệu từ máy chủ',
+            ),
+          ),
         );
       }
     } finally {
@@ -644,46 +612,35 @@ class _ClientDashboardState extends State<ClientDashboard> {
     final bookingRes = results[2];
 
     setState(() {
-      if (workoutRes.isOk &&
-          workoutRes.data is Map &&
-          (workoutRes.data as Map)['workouts'] is List) {
-        _workouts = ((workoutRes.data as Map)['workouts'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-            .toList();
+      if (workoutRes.isOk) {
+        _workouts = _extractMapList(workoutRes.data, ['workouts', 'data']);
       }
-      if (metricRes.isOk &&
-          metricRes.data is Map &&
-          (metricRes.data as Map)['metrics'] is List) {
-        _bodyMetrics = ((metricRes.data as Map)['metrics'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-            .toList();
+      if (metricRes.isOk) {
+        _bodyMetrics = _extractMapList(metricRes.data, ['metrics', 'data']);
       }
-      if (bookingRes.isOk &&
-          bookingRes.data is Map &&
-          (bookingRes.data as Map)['bookings'] is List) {
-        _personalBookings = ((bookingRes.data as Map)['bookings'] as List)
-            .whereType<Map<String, dynamic>>()
-            .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-            .toList();
+      if (bookingRes.isOk) {
+        _personalBookings = _extractMapList(bookingRes.data, ['bookings', 'data']);
       }
     });
   }
 
   Future<void> _loadManagement() async {
     final response = await _api.getManagement();
-    if (!mounted || !response.isOk || response.data is! Map) return;
-    final management = (response.data as Map)['management'];
-    if (management is! Map || management['classes'] is! List) return;
+    if (!mounted) return;
+    if (!response.isOk) {
+      _syncError = response.error ?? 'Không tải được dữ liệu quản trị.';
+      return;
+    }
+    final data = response.data;
+    final management = data is Map && data['management'] is Map
+        ? data['management'] as Map
+        : data;
+    final classes = _extractMapList(management, ['classes', 'data']);
     setState(() {
+      _syncError = null;
       _managementClasses
         ..clear()
-        ..addAll(
-          (management['classes'] as List)
-              .whereType<Map<String, dynamic>>()
-              .map((e) => e.map((k, v) => MapEntry(k.toString(), v))),
-        );
+        ..addAll(classes);
     });
   }
 
@@ -694,83 +651,72 @@ class _ClientDashboardState extends State<ClientDashboard> {
     final to =
         now.add(const Duration(days: 30)).toIso8601String().substring(0, 10);
     final response = await _api.getSessions(from: from, to: to);
-    if (!mounted || !response.isOk || response.data is! Map) return;
-    final sessions = (response.data as Map)['sessions'];
-    if (sessions is! List) return;
+    if (!mounted) return;
+    if (!response.isOk) {
+      _syncError = response.error ?? 'Không tải được lịch buổi học.';
+      return;
+    }
+    final parsed = _extractMapList(response.data, ['sessions', 'data']);
     setState(() {
-      _apiSessions = sessions
-          .whereType<Map<String, dynamic>>()
-          .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
-          .toList();
+      _syncError = null;
+      _apiSessions = parsed;
+      _sessions
+        ..clear()
+        ..addAll(parsed);
     });
   }
 
   Future<void> _loadTrainers() async {
     final response = await _api.getTrainers();
-    if (!mounted || !response.isOk || response.data is! Map) return;
-    final data = response.data as Map;
+    if (!mounted) return;
+    if (!response.isOk) {
+      _syncError = response.error ?? 'Không tải được danh sách HLV.';
+      return;
+    }
+    final trainers = _extractMapList(response.data, ['trainers', 'data']);
+    final reviews = _extractMapList(response.data, ['reviews']);
     setState(() {
-      if (data['trainers'] is List) {
-        _trainers
-          ..clear()
-          ..addAll(
-            (data['trainers'] as List)
-                .whereType<Map<String, dynamic>>()
-                .map((e) => e.map((k, v) => MapEntry(k.toString(), v))),
-          );
-      }
-      if (data['reviews'] is List) {
-        _trainerReviews
-          ..clear()
-          ..addAll(
-            (data['reviews'] as List)
-                .whereType<Map<String, dynamic>>()
-                .map((e) => e.map((k, v) => MapEntry(k.toString(), v))),
-          );
-      }
+      _syncError = null;
+      _trainers
+        ..clear()
+        ..addAll(trainers);
+      _trainerReviews
+        ..clear()
+        ..addAll(reviews);
     });
   }
 
   Future<void> _loadPublicContent() async {
     final response = await _api.getPublicContent();
-    if (!mounted || !response.isOk || response.data is! Map) return;
-    final content = (response.data as Map)['content'];
+    if (!mounted) return;
+    if (!response.isOk) {
+      _syncError = response.error ?? 'Không tải được nội dung công khai.';
+      return;
+    }
+    final data = response.data;
+    final content = data is Map && data['content'] is Map
+        ? data['content'] as Map
+        : data;
     if (content is! Map) return;
 
     setState(() {
-      _replaceStrings(_branches, content['branches']);
-      _replaceStrings(_packages, content['packages']);
-      _replaceStrings(_promotions, content['promotions']);
-      if (content['facilities'] is List) {
-        _facilities
-          ..clear()
-          ..addAll(
-            (content['facilities'] as List).whereType<Map<String, dynamic>>().map(
-                  (e) => e.map(
-                    (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
-                  ),
-                ),
-          );
-      }
-      if (content['members'] is List) {
-        _members
-          ..clear()
-          ..addAll(
-            (content['members'] as List).whereType<Map<String, dynamic>>().map(
-                  (e) => e.map(
-                    (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
-                  ),
-                ),
-          );
-      }
+      _syncError = null;
+      _branches
+        ..clear()
+        ..addAll(_extractStringList(content['branches']));
+      _packages
+        ..clear()
+        ..addAll(_extractStringList(content['packages']));
+      _promotions
+        ..clear()
+        ..addAll(_extractStringList(content['promotions']));
+      _facilities
+        ..clear()
+        ..addAll(_extractMapList(content['facilities'], ['facilities', 'data']));
+      _members
+        ..clear()
+        ..addAll(_extractMapList(content['members'], ['members', 'data']));
     });
-  }
-
-  void _replaceStrings(List<String> target, dynamic values) {
-    if (values is! List) return;
-    target
-      ..clear()
-      ..addAll(values.whereType<String>());
   }
 
   String get _promotionKey {
@@ -794,8 +740,17 @@ class _ClientDashboardState extends State<ClientDashboard> {
       return;
     }
 
+    final sessionId =
+        int.tryParse('${session['id'] ?? session['buoi_hoc_id'] ?? 0}') ?? 0;
+    if (sessionId <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Thiếu mã buổi học hợp lệ từ máy chủ')),
+      );
+      return;
+    }
+
     final response = await _api.createBooking(
-      buoiHocId: int.tryParse(session['id']!) ?? 1,
+      buoiHocId: sessionId,
       hoiVienId: widget.memberId,
     );
     if (!mounted) return;
@@ -875,6 +830,7 @@ class _ClientDashboardState extends State<ClientDashboard> {
   }
 
   String _syncSubtitle() {
+    if (_syncError != null) return 'Lỗi đồng bộ: $_syncError';
     final t = _lastSyncAt;
     if (t == null) return 'Đang đồng bộ...';
     final hh = t.hour.toString().padLeft(2, '0');
@@ -985,7 +941,7 @@ class _ClientDashboardState extends State<ClientDashboard> {
             const Card(
               child: Padding(
                 padding: EdgeInsets.all(16),
-                child: Text('Chưa có lịch đặt chỗ'),
+                child: Text('Chưa có lịch đặt chỗ từ hệ thống'),
               ),
             ),
           for (final booking in _personalBookings) ...[
@@ -1027,6 +983,7 @@ class _ClientDashboardState extends State<ClientDashboard> {
   }
 
   Widget _buildSchedulePage() {
+    final sessions = _filteredSessions;
     return RefreshIndicator(
       onRefresh: () => _syncAll(showSnack: true),
       child: ListView(
@@ -1037,36 +994,145 @@ class _ClientDashboardState extends State<ClientDashboard> {
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 12),
-          if (_apiSessions.isNotEmpty)
-            for (final session in _apiSessions)
-              Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFE0F2FE),
-                    child: Icon(Icons.calendar_month, color: Color(0xFF0284C7)),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedSubjectFilter,
+                  decoration: const InputDecoration(
+                    labelText: 'Bộ môn',
+                    border: OutlineInputBorder(),
                   ),
-                  title: Text(session['class_name']?.toString() ?? 'Lớp học'),
-                  subtitle: Text(
-                    '${session['session_date']} • ${session['start_time']} - ${session['end_time']}\n'
-                    'Sức chứa ${session['booked_count']}/${session['capacity']}'
-                    ' • Chờ ${session['waitlist_count']}',
-                  ),
-                  isThreeLine: true,
+                  items: _subjectOptions
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedSubjectFilter = v),
                 ),
               ),
-          for (final s in _filteredSessions)
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedTrainerFilter,
+                  decoration: const InputDecoration(
+                    labelText: 'HLV',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: _trainerOptions
+                      .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedTrainerFilter = v),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (sessions.isEmpty)
+            const Card(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Chưa có buổi học nào được Admin đồng bộ'),
+              ),
+            ),
+          for (final s in sessions)
             Card(
               margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
-                title: Text(s['title'] ?? ''),
-                subtitle: Text('${s['trainer']} • ${s['branch']} • ${s['slots']}'),
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFE0F2FE),
+                  child: Icon(Icons.calendar_month, color: Color(0xFF0284C7)),
+                ),
+                title: Text(
+                  (s['class_name'] ?? s['title'] ?? 'Lớp học').toString(),
+                ),
+                subtitle: Text(
+                  '${s['session_date'] ?? s['date'] ?? ''} • '
+                  '${s['start_time'] ?? s['time'] ?? ''}'
+                  '${s['end_time'] != null ? ' - ${s['end_time']}' : ''}\n'
+                  'HLV: ${s['trainer'] ?? s['trainer_name'] ?? '-'} • '
+                  'Sức chứa: ${s['booked_count'] ?? s['booked'] ?? 0}/${s['capacity'] ?? 0}',
+                ),
+                isThreeLine: true,
                 trailing: _isGuest
                     ? null
                     : FilledButton(
                         onPressed: () => _bookSession(s),
                         child: const Text('Đặt'),
                       ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildListSection({
+    required String title,
+    required List<String> items,
+    required String emptyText,
+    required IconData icon,
+  }) {
+    return RefreshIndicator(
+      onRefresh: () => _syncAll(showSnack: true),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(emptyText),
+              ),
+            ),
+          for (final item in items)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                leading: Icon(icon, color: const Color(0xFF0284C7)),
+                title: Text(item),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMapListSection({
+    required String title,
+    required List<Map<String, dynamic>> items,
+    required String emptyText,
+    required String Function(Map<String, dynamic>) titleBuilder,
+    required String Function(Map<String, dynamic>) subtitleBuilder,
+    required IconData icon,
+  }) {
+    return RefreshIndicator(
+      onRefresh: () => _syncAll(showSnack: true),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          if (items.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(emptyText),
+              ),
+            ),
+          for (final item in items)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                leading: Icon(icon, color: const Color(0xFF0284C7)),
+                title: Text(titleBuilder(item)),
+                subtitle: Text(subtitleBuilder(item)),
               ),
             ),
         ],
@@ -1081,6 +1147,103 @@ class _ClientDashboardState extends State<ClientDashboard> {
         return _buildSchedulePage();
       case 'Lịch sử đặt chỗ':
         return _buildBookingHistoryPage();
+      case 'Chi nhánh':
+        return _buildListSection(
+          title: 'Chi nhánh',
+          items: _branches,
+          emptyText: 'Chưa có chi nhánh từ Admin',
+          icon: Icons.location_on_outlined,
+        );
+      case 'Gói tập':
+        return _buildListSection(
+          title: 'Gói tập',
+          items: _packages,
+          emptyText: 'Chưa có gói tập từ Admin',
+          icon: Icons.fitness_center_outlined,
+        );
+      case 'Ưu đãi hội viên mới':
+        return _buildListSection(
+          title: 'Ưu đãi hội viên mới',
+          items: _promotions,
+          emptyText: _promotionUsed
+              ? 'Bạn đã sử dụng ưu đãi hội viên mới'
+              : 'Chưa có ưu đãi từ Admin',
+          icon: Icons.card_giftcard_outlined,
+        );
+      case 'Cơ sở vật chất':
+        return _buildMapListSection(
+          title: 'Cơ sở vật chất',
+          items: _facilities,
+          emptyText: 'Chưa có cơ sở vật chất từ Admin',
+          titleBuilder: (f) => (f['name'] ?? 'Cơ sở').toString(),
+          subtitleBuilder: (f) =>
+              '${f['address'] ?? ''} • ${f['condition'] ?? ''}',
+          icon: Icons.meeting_room_outlined,
+        );
+      case 'Huấn luyện viên':
+        return _buildMapListSection(
+          title: 'Huấn luyện viên',
+          items: _trainers,
+          emptyText: 'Chưa có HLV từ Admin',
+          titleBuilder: (t) => (t['name'] ?? 'HLV').toString(),
+          subtitleBuilder: (t) =>
+              '${t['specialty'] ?? ''} • ${t['branch'] ?? ''}',
+          icon: Icons.sports_gymnastics,
+        );
+      case 'Lịch lớp quản trị':
+        return _buildMapListSection(
+          title: 'Lịch lớp quản trị',
+          items: _managementClasses,
+          emptyText: 'Chưa có lớp quản trị từ Admin',
+          titleBuilder: (c) => (c['name'] ?? c['title'] ?? 'Lớp').toString(),
+          subtitleBuilder: (c) =>
+              '${c['schedule'] ?? ''} • ${c['branch'] ?? ''}',
+          icon: Icons.calendar_view_week,
+        );
+      case 'Nhật ký tập luyện':
+        return _buildMapListSection(
+          title: 'Nhật ký tập luyện',
+          items: _workouts,
+          emptyText: 'Chưa có nhật ký tập luyện',
+          titleBuilder: (w) => (w['title'] ?? w['name'] ?? 'Buổi tập').toString(),
+          subtitleBuilder: (w) => (w['date'] ?? w['note'] ?? '').toString(),
+          icon: Icons.assignment_outlined,
+        );
+      case 'Chỉ số cơ thể':
+        return _buildMapListSection(
+          title: 'Chỉ số cơ thể',
+          items: _bodyMetrics,
+          emptyText: 'Chưa có chỉ số cơ thể',
+          titleBuilder: (m) => 'Cân nặng: ${m['weight'] ?? '-'} kg',
+          subtitleBuilder: (m) => (m['recorded_at'] ?? m['date'] ?? '').toString(),
+          icon: Icons.monitor_weight_outlined,
+        );
+      case 'Mã QR của tôi':
+        return Center(
+          child: Card(
+            margin: const EdgeInsets.all(24),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.qr_code_2, size: 120, color: Color(0xFF0F172A)),
+                  const SizedBox(height: 12),
+                  Text(
+                    widget.memberName,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    widget.memberQr.isNotEmpty
+                        ? widget.memberQr
+                        : 'Chưa có mã QR từ hệ thống',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
       default:
         return RefreshIndicator(
           onRefresh: () => _syncAll(showSnack: true),
@@ -1105,7 +1268,7 @@ class _ClientDashboardState extends State<ClientDashboard> {
               const SizedBox(height: 6),
               Text(
                 'Chi nhánh: ${_branches.length} • Gói tập: ${_packages.length}'
-                ' • Lớp live: ${_apiSessions.length}',
+                ' • HLV: ${_trainers.length} • Lớp live: ${_apiSessions.length}',
                 style: const TextStyle(color: Color(0xFF475569)),
               ),
               const SizedBox(height: 16),
@@ -1148,5 +1311,5 @@ class _ClientDashboardState extends State<ClientDashboard> {
       ),
       body: _buildPage(),
     );
-  }
+  } 
 }
