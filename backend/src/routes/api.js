@@ -68,40 +68,37 @@ router.get('/bookings/sessions', async (req, res, next) => {
     const joined = await truyVan(
       `SELECT bh.*,
               lh.ten_lop,
+              lh.ten_lop AS class_name,
               lh.gio_bat_dau,
+              lh.gio_bat_dau AS start_time,
               lh.thoi_luong,
-              lh.suc_chua,
+              lh.suc_chua AS capacity,
+              bh.ngay AS session_date,
               hlv.ho_ten AS ten_hlv,
-              cs.ten AS ten_co_so
+              hlv.ho_ten AS trainer_name,
+              cs.ten AS ten_co_so,
+              cs.ten AS branch_name,
+              COALESCE(dc.booked_count, 0)::int AS booked_count
        FROM public.buoi_hoc bh
        LEFT JOIN public.lop_hoc lh ON lh.id = bh.lop_hoc_id
-       LEFT JOIN public.hlv hlv ON hlv.id = bh.hlv_id
-       LEFT JOIN public.co_so cs ON cs.id = bh.co_so_id
-       ORDER BY bh.id DESC`
+       LEFT JOIN public.hlv hlv ON hlv.id = lh.hlv_id
+       LEFT JOIN public.phong_tap pt ON pt.id = lh.phong_id
+       LEFT JOIN public.co_so cs ON cs.id = pt.co_so_id
+       LEFT JOIN (
+         SELECT buoi_hoc_id, COUNT(*) AS booked_count
+         FROM public.dat_cho
+         WHERE trang_thai IN ('DA_DAT', 'CHO')
+         GROUP BY buoi_hoc_id
+       ) dc ON dc.buoi_hoc_id = bh.id
+       ORDER BY bh.ngay DESC, bh.id DESC`
     );
     return res.json({ sessions: joined.rows });
   } catch (err) {
     try {
       const plain = await truyVan('SELECT * FROM public.buoi_hoc ORDER BY id DESC');
       return res.json({ sessions: plain.rows, warning: err.message });
-    } catch (_) {
-      // Nếu bảng buoi_hoc chưa có hoặc tên khác, trả danh sách lớp từ lop_hoc để Client không 500
-      try {
-        const classesRes = await truyVan(
-          `SELECT lh.id,
-                  lh.ten_lop AS class_name,
-                  lh.gio_bat_dau AS start_time,
-                  lh.suc_chua AS capacity,
-                  0 AS booked_count,
-                  hlv.ho_ten AS trainer_name
-           FROM public.lop_hoc lh
-           LEFT JOIN public.hlv hlv ON hlv.id = lh.hlv_id
-           ORDER BY lh.id`
-        );
-        return res.json({ sessions: classesRes.rows, fallback: 'lop_hoc' });
-      } catch (lastErr) {
-        next(lastErr);
-      }
+    } catch (lastErr) {
+      next(lastErr);
     }
   }
 });
