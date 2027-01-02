@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const { truyVan } = require('./db');
 const authRoutes = require('./routes/auth');
+const apiRoutes = require('./routes/api');
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -21,6 +22,7 @@ app.get('/api/health', (req, res) => res.redirect(307, '/health'));
 
 app.use('/auth', authRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api', apiRoutes);
 
 app.use((err, req, res, next) => {
   console.error(err);
