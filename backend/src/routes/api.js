@@ -76,20 +76,10 @@ router.get('/bookings/sessions', async (req, res, next) => {
               bh.ngay AS session_date,
               hlv.ho_ten AS ten_hlv,
               hlv.ho_ten AS trainer_name,
-              cs.ten AS ten_co_so,
-              cs.ten AS branch_name,
-              COALESCE(dc.booked_count, 0)::int AS booked_count
+              0::int AS booked_count
        FROM public.buoi_hoc bh
        LEFT JOIN public.lop_hoc lh ON lh.id = bh.lop_hoc_id
        LEFT JOIN public.hlv hlv ON hlv.id = lh.hlv_id
-       LEFT JOIN public.phong_tap pt ON pt.id = lh.phong_id
-       LEFT JOIN public.co_so cs ON cs.id = pt.co_so_id
-       LEFT JOIN (
-         SELECT buoi_hoc_id, COUNT(*) AS booked_count
-         FROM public.dat_cho
-         WHERE trang_thai IN ('DA_DAT', 'CHO')
-         GROUP BY buoi_hoc_id
-       ) dc ON dc.buoi_hoc_id = bh.id
        ORDER BY bh.ngay DESC, bh.id DESC`
     );
     return res.json({ sessions: joined.rows });
